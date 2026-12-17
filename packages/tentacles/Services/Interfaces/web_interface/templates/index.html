@@ -4,6 +4,11 @@
 {% import 'macros/critical_notifications_alert.html' as m_critical_notifications %}
 
 {% block body %}
+    <details>
+        <summary class="btn btn-outline-primary my-2">AlphaTrade · Open paper replay</summary>
+        <iframe title="AlphaTrade historical simulation" src="{{ url_for('static', filename='alphatrade.html') }}"
+                style="width:100%;height:80vh;border:0" loading="lazy" sandbox="allow-scripts"></iframe>
+    </details>
     <br>
     <div update-url="{{ url_for('api.announcements') }}" class="alert alert-danger text-center d-none" role="alert" id="annoncementsAlert"></div>
 

@@ -119,6 +119,8 @@ class OctoBot:
         self.stopped = None
 
     async def initialize(self):
+        if trading_api.is_trader_enabled_in_config(self.config) or not trading_api.is_trader_simulator_enabled_in_config(self.config):
+            raise RuntimeError("AlphaTrade requires simulation with real trading disabled.")
         self.stopped = asyncio.Event()
         await self._ensure_clock()
         if not (self.community_auth.is_initialized() and self.community_auth.is_using_the_current_loop()):
