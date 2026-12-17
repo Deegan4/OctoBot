@@ -1,0 +1,1 @@
+{"name":"alphatrade-paper","private":true,"type":"module","scripts":{"test":"node test.js","deploy":"npx wrangler deploy"}}

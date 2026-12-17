@@ -1,0 +1,5 @@
+{
+ "name":"alphatrade-paper","main":"worker.js","compatibility_date":"2025-10-01",
+ "triggers":{"crons":["5,20,35,50 * * * *"]},
+ "d1_databases":[{"binding":"DB","database_name":"alphatrade-paper-ledger"}]
+}

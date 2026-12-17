@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import worker,{step} from './worker.js';
+const rows=Array.from({length:26},(_,i)=>[3600*i,0,0,0,i===24?110:100]);
+const s=step(rows,null,93600);
+assert.equal(s.cash,75);assert(s.btc>0&&s.equity<100);
+assert.equal(step(rows,s,93600),null);
+assert.throws(()=>step(rows.slice(1),null,93600));
+const sell=step(rows.map(([t])=>[t+3600,0,0,0,100]),s,97200);
+assert.equal(sell.btc,0);assert(sell.fees>s.fees);
+const req=new Request('https://test.invalid');
+assert.equal((await worker.fetch(req,{})).status,503);
+assert.equal((await worker.fetch(req,{DASHBOARD_PASSWORD:'x'.repeat(25)})).status,401);
