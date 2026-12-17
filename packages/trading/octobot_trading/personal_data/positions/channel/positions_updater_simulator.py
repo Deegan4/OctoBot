@@ -44,20 +44,56 @@ class PositionsUpdaterSimulator(positions_updater.PositionsUpdater):
         Initialize exchange FutureContracts required to manage positions
         """
         for pair in self.channel.exchange_manager.exchange_config.traded_symbol_pairs:
+            leverage, contract_size, maintenance_margin_rate = await self._get_live_contract_parameters(pair)
             contract = self.channel.exchange_manager.exchange.create_pair_contract(
                 pair=pair,
-                current_leverage=constants.DEFAULT_SYMBOL_LEVERAGE,
-                contract_size=constants.DEFAULT_SYMBOL_CONTRACT_SIZE,
+                current_leverage=leverage,
+                contract_size=contract_size,
                 margin_type=constants.DEFAULT_SYMBOL_MARGIN_TYPE,
                 contract_type=
                 self.channel.exchange_manager.exchange_config.backtesting_exchange_config.future_contract_type
                 if self.channel.exchange_manager.is_backtesting else self._get_contract_type_or_default(pair),
                 position_mode=constants.DEFAULT_SYMBOL_POSITION_MODE,
-                maintenance_margin_rate=constants.DEFAULT_SYMBOL_MAINTENANCE_MARGIN_RATE,
+                maintenance_margin_rate=maintenance_margin_rate,
                 maximum_leverage=constants.DEFAULT_SYMBOL_MAX_LEVERAGE)
             if not contract.is_handled_contract():
                 self.logger.error(f"Unhandled contract {contract}. This contract can't be traded")
             self.channel.exchange_manager.exchange.set_contract_initialized_event(pair)
+
+    async def _get_live_contract_parameters(self, pair) -> tuple:
+        """
+        When paper trading on live exchange data, use the exchange's real contract size, leverage and maintenance
+        margin when the exchange tentacle can provide them without authentication (ex: Coinbase US futures where a
+        BTC contract is 0.01 BTC and margin is set by the exchange). Defaults are used in backtesting or when
+        unavailable.
+        """
+        leverage = constants.DEFAULT_SYMBOL_LEVERAGE
+        contract_size = constants.DEFAULT_SYMBOL_CONTRACT_SIZE
+        maintenance_margin_rate = constants.DEFAULT_SYMBOL_MAINTENANCE_MARGIN_RATE
+        exchange_manager = self.channel.exchange_manager
+        exchange = exchange_manager.exchange
+        # opt-in per exchange tentacle (see Coinbase): other exchanges keep the historical default contracts
+        if exchange_manager.is_backtesting or not getattr(exchange, "USE_LIVE_CONTRACT_PARAMETERS_IN_SIMULATION", False):
+            return leverage, contract_size, maintenance_margin_rate
+        try:
+            contract_size = exchange.get_contract_size(pair) or contract_size
+        except Exception as err:
+            self.logger.debug(f"Using default contract size for {pair}: {err}")
+        try:
+            fetched_leverage = await exchange.get_symbol_leverage(pair)
+            if fetched_leverage and not isinstance(fetched_leverage, dict):
+                leverage = fetched_leverage
+        except Exception as err:
+            self.logger.debug(f"Using default leverage for {pair}: {err}")
+        try:
+            maintenance_margin_rate = await exchange.get_maintenance_margin_rate(pair) or maintenance_margin_rate
+        except Exception as err:
+            self.logger.debug(f"Using default maintenance margin rate for {pair}: {err}")
+        self.logger.info(
+            f"Simulated {pair} contract from live exchange data: contract size {contract_size}, "
+            f"leverage x{leverage}, maintenance margin rate {maintenance_margin_rate}"
+        )
+        return leverage, contract_size, maintenance_margin_rate
 
     def _get_contract_type_or_default(self, pair):
         try:

@@ -254,6 +254,8 @@ class Coinbase(exchanges.RestExchange):
     STOP_LIMIT_ORDER_INSTANT_FILL_PRICE_RATIO = decimal.Decimal("0.98")
     # implemented in ccxt
     INSTANT_RETRY_ERROR_CODE = "429"
+    # paper trading futures uses the real CDE contract size (ex: 0.01 BTC) and exchange margin requirements
+    USE_LIVE_CONTRACT_PARAMETERS_IN_SIMULATION = True
 
     """
     Deprecated constants kept as comments for reference.
@@ -300,6 +302,99 @@ class Coinbase(exchanges.RestExchange):
     @classmethod
     def get_name(cls):
         return 'coinbase'
+
+    @classmethod
+    def get_supported_exchange_types(cls) -> list:
+        """
+        Spot plus US-regulated Coinbase Derivatives (CDE) futures: nano BTC/ETH/SOL... dated futures and the
+        long-dated "perp-style" contracts (ex: BIP-20DEC30-CDE, displayed as "BTC Perp", ccxt symbol
+        BTC/USD:USD-891230). CDE contracts are USD-settled, linear, cross-margined and one-way.
+        """
+        return [
+            trading_enums.ExchangeTypes.SPOT,
+            trading_enums.ExchangeTypes.FUTURE,
+        ]
+
+    # ---------- Coinbase Derivatives (CDE) futures ----------
+    # CDE futures have no user-selectable leverage: margin requirements are set by the exchange (intraday rate,
+    # ~10% for BTC, then a higher overnight rate from 4pm to 6pm ET). Leverage is derived from those rates.
+
+    def _get_future_product_details(self, symbol: str) -> dict:
+        try:
+            return self.connector.client.market(symbol)[ccxt_constants.CCXT_INFO].get("future_product_details") or {}
+        except Exception as err:
+            self.logger.debug(f"No future product details for {symbol}: {err}")
+            return {}
+
+    def _get_margin_rate(self, symbol: str, overnight: bool = False) -> typing.Optional[decimal.Decimal]:
+        details = self._get_future_product_details(symbol)
+        rates = details.get("overnight_margin_rate" if overnight else "intraday_margin_rate") or {}
+        values = [
+            decimal.Decimal(str(rates[key]))
+            for key in ("long_margin_rate", "short_margin_rate")
+            if rates.get(key)
+        ]
+        return max(values) if values else None
+
+    async def get_symbol_leverage(self, symbol: str, **kwargs: dict):
+        # conservative: use the overnight margin rate so that positions survive the overnight margin window
+        margin_rate = self._get_margin_rate(symbol, overnight=True) or self._get_margin_rate(symbol)
+        if margin_rate:
+            return (trading_constants.ONE / margin_rate).quantize(decimal.Decimal("0.01"), rounding=decimal.ROUND_DOWN)
+        return trading_constants.ONE
+
+    async def set_symbol_leverage(self, symbol: str, leverage: float, **kwargs):
+        # leverage is fixed by the exchange margin requirements on CDE
+        self.logger.debug(f"Ignored set_symbol_leverage({symbol}, {leverage}): leverage is set by Coinbase margins")
+
+    async def get_margin_type(self, symbol: str):
+        return trading_enums.MarginType.CROSS
+
+    async def set_symbol_margin_type(self, symbol: str, isolated: bool, **kwargs: dict):
+        if isolated:
+            self.logger.warning(f"Coinbase US futures are cross margined only: ignored isolated margin for {symbol}")
+
+    async def get_position_mode(self, symbol: str, **kwargs: dict):
+        return trading_enums.PositionMode.ONE_WAY
+
+    async def set_symbol_position_mode(self, symbol: str, one_way: bool):
+        if not one_way:
+            self.logger.warning(f"Coinbase US futures only support one-way positions: ignored hedge mode for {symbol}")
+
+    async def get_maintenance_margin_rate(self, symbol: str):
+        return self._get_margin_rate(symbol) or trading_constants.ZERO
+
+    def get_market_status(self, symbol, price_example=None, with_fixer=True):
+        """
+        OctoBot handles futures quantities in base asset (BTC) and converts them into contracts when sending
+        orders (see RestExchange.create_order). Coinbase CDE market limits are expressed in contracts
+        (min 1 contract = 0.01 BTC on BTC Perp): convert them into base asset as well.
+        """
+        market_status = super().get_market_status(symbol, price_example=price_example, with_fixer=with_fixer)
+        if not market_status or not self.exchange_manager.is_future:
+            return market_status
+        details = self._get_future_product_details(symbol)
+        if not details.get("contract_size"):
+            return market_status
+        contract_size = float(details["contract_size"])
+        if contract_size == 1:
+            return market_status
+        market_status = copy.deepcopy(market_status)
+        limits = market_status.get(trading_enums.ExchangeConstantsMarketStatusColumns.LIMITS.value, {})
+        amount_limits = limits.get(trading_enums.ExchangeConstantsMarketStatusColumns.LIMITS_AMOUNT.value, {})
+        for key in (
+            trading_enums.ExchangeConstantsMarketStatusColumns.LIMITS_AMOUNT_MIN.value,
+            trading_enums.ExchangeConstantsMarketStatusColumns.LIMITS_AMOUNT_MAX.value,
+        ):
+            if amount_limits.get(key) is not None:
+                amount_limits[key] = amount_limits[key] * contract_size
+        precision = market_status.get(trading_enums.ExchangeConstantsMarketStatusColumns.PRECISION.value, {})
+        amount_precision_key = trading_enums.ExchangeConstantsMarketStatusColumns.PRECISION_AMOUNT.value
+        if precision.get(amount_precision_key) is not None:
+            # precision is a number of decimals: 1 contract of 0.01 BTC => 2 more decimals
+            extra_decimals = -decimal.Decimal(str(contract_size)).adjusted() if contract_size < 1 else 0
+            precision[amount_precision_key] = precision[amount_precision_key] + extra_decimals
+        return market_status
 
     def get_alias_symbols(self) -> set[str]:
         """
