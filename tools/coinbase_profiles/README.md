@@ -2,7 +2,7 @@
 
 Copy a folder into `user/profiles/` and set `"profile"` in `user/config.json` to its folder name.
 
-- `coinbase_futures_paper`: Coinbase US BTC perp-style future (BIP, `BTC/USD:USD-891230`), 15m/1h/4h technical signals, one contract per signal, $125 simulated USD. Uses real contract size (0.01 BTC) and Coinbase margin rates.
+- `coinbase_futures_paper`: Coinbase US BTC perp-style future (BIP, `BTC/USD:USD-891230`), 15m/1h/4h technical signals, one contract per signal, small simulated USD balance. Uses real contract size (0.01 BTC) and Coinbase margin rates.
 - `coinbase_paper`: BTC/USD spot grid, $250 spacing, simulated $10,000 + 0.2 BTC.
 
 Both run in simulator mode (no API keys, no real orders). Start with:

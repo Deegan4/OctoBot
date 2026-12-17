@@ -38,7 +38,7 @@
         "auto_update": false,
         "avatar": "default_profile.png",
         "complexity": 1,
-        "description": "Paper trades Coinbase's US BTC perp-style future (BIP) with 15m/1h/4h technical signals and stops, sized to a $125 account.",
+        "description": "Paper trades Coinbase's US BTC perp-style future (BIP) with 15m/1h/4h technical signals and stops, sized for a small account (one contract per signal).",
         "extra_backtesting_time_frames": [],
         "hidden": false,
         "id": "coinbase_futures_paper",
